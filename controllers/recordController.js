@@ -1,63 +1,64 @@
 // Require Record and Category model
-const Record = require('../models/record')
-const Category = require('../models/category')
+const Record = require('../models/record');
+const Category = require('../models/category');
 
 // Require other packages
-const moment = require('moment')
+const moment = require('moment');
 
 const {
   getAmountByMonth,
   getAmountByCategory,
   organizeCategoryData,
-  formatAmount
-} = require('../utils/records')
+  formatAmount,
+} = require('../utils/records');
 
 const recordController = {
+  // Get records based on filters
   getRecords: async (req, res) => {
     try {
-      const selectedDate = req.query.date
-      const selectedCategory = req.query.category
-      const userId = req.user._id
+      const selectedDate = req.query.date;
+      const selectedCategory = req.query.category;
+      const userId = req.user._id;
       let monthOfYearSet =
         !selectedCategory && !selectedDate
           ? new Set()
-          : req.session.monthOfYearSet.split(' ')
-      let totalAmount = 0
-      let totalExpense = 0
-      let totalRevenue = 0
-      let { type } = req.params
-      let filter = type ? { userId, type } : { userId }
-      let page = type ? 'records' : 'index'
-      const pageNumber = Number(req.query.page) || 1
-      const PAGE_LIMIT = 15
-      const offset = (pageNumber - 1) * PAGE_LIMIT
-      const budget = req.user.budget
-      let formattedBudget
+          : req.session.monthOfYearSet.split(' ');
+      let totalAmount = 0;
+      let totalExpense = 0;
+      let totalRevenue = 0;
+      let { type } = req.params;
+      let filter = type ? { userId, type } : { userId };
+      let page = type ? 'records' : 'index';
+      const pageNumber = Number(req.query.page) || 1;
+      const PAGE_LIMIT = 15;
+      const offset = (pageNumber - 1) * PAGE_LIMIT;
+      const budget = req.user.budget;
+      let formattedBudget;
 
-      let categoryList = await Category.find({ type: 'expense' }).lean().exec()
+      let categoryList = await Category.find({ type: 'expense' }).lean().exec();
 
       // Add query string to filter
       if (selectedCategory) {
         const category = categoryList.find(
           category => category.name === selectedCategory
-        )
-        filter.categoryId = category._id
+        );
+        filter.categoryId = category._id;
       }
 
-      const amountByMonth = await getAmountByMonth(filter)
-      let currentDate = moment.utc(new Date()).format('YYYY-M')
-      let filterDate
+      const amountByMonth = await getAmountByMonth(filter);
+      let currentDate = moment.utc(new Date()).format('YYYY-M');
+      let filterDate;
 
       if (selectedDate !== 'all') {
-        filterDate = selectedDate ? selectedDate : currentDate
-        const [year, month] = filterDate.split('-')
-        filter.year = Number(year)
-        filter.month = Number(month)
+        filterDate = selectedDate ? selectedDate : currentDate;
+        const [year, month] = filterDate.split('-');
+        filter.year = Number(year);
+        filter.month = Number(month);
       }
 
       let records = await Record.aggregate([
         {
-          $addFields: { year: { $year: '$date' }, month: { $month: '$date' } }
+          $addFields: { year: { $year: '$date' }, month: { $month: '$date' } },
         },
         { $match: filter },
         {
@@ -65,101 +66,108 @@ const recordController = {
             from: 'categories',
             localField: 'categoryId',
             foreignField: '_id',
-            as: 'category'
-          }
+            as: 'category',
+          },
         },
         { $unwind: '$category' },
         {
           $facet: {
             metadata: [{ $count: 'total' }],
             data: [{ $skip: offset }, { $limit: PAGE_LIMIT }],
-            data2: [{ $group: { _id: '$type', count: { $sum: '$amount' } } }],
+            data2: [
+              {
+                $group: {
+                  _id: '$type',
+                  count: { $sum: '$amount' },
+                },
+              },
+            ],
             data3: [
               {
                 $group: {
                   _id: { category: '$categoryId' },
-                  count: { $sum: '$amount' }
-                }
+                  count: { $sum: '$amount' },
+                },
               },
-              { $sort: { _id: 1 } }
-            ]
-          }
-        }
-      ])
+              { $sort: { _id: 1 } },
+            ],
+          },
+        },
+      ]);
 
-      const metadata = records[0].metadata[0]
-      const amountData = records[0].data2
-      const categoryData = records[0].data3
-      const totalRecords = metadata ? metadata.total : 0
+      const metadata = records[0].metadata[0];
+      const amountData = records[0].data2;
+      const categoryData = records[0].data3;
+      const totalRecords = metadata ? metadata.total : 0;
 
-      const pages = Math.ceil(totalRecords / PAGE_LIMIT)
+      const pages = Math.ceil(totalRecords / PAGE_LIMIT);
 
       amountData.forEach(data => {
         if (data._id === 'expense') {
-          totalExpense -= data.count
+          totalExpense -= data.count;
         } else if (data._id === 'revenue') {
-          totalRevenue += data.count
+          totalRevenue += data.count;
         }
-      })
-      totalAmount = totalExpense + totalRevenue
+      });
+      totalAmount = totalExpense + totalRevenue;
 
-      let amountByCategory = {}
+      let amountByCategory = {};
       categoryData.forEach(el => {
-        let id = el._id.category
-        amountByCategory[id] = el.count
-      })
+        let id = el._id.category;
+        amountByCategory[id] = el.count;
+      });
 
-      records = records[0].data
+      records = records[0].data;
 
-      let groupByMonth = Object.keys(amountByMonth)
+      let groupByMonth = Object.keys(amountByMonth);
       if (!selectedCategory && !selectedDate) {
         // Store different months of years to render month filter
-        monthOfYearSet.add(currentDate)
+        monthOfYearSet.add(currentDate);
         groupByMonth.forEach(month => {
-          monthOfYearSet.add(month)
-        })
+          monthOfYearSet.add(month);
+        });
 
         // Save months of years to session for later use
-        req.session.monthOfYearSet = [...monthOfYearSet].join(' ')
+        req.session.monthOfYearSet = [...monthOfYearSet].join(' ');
       }
       const categoryObject = organizeCategoryData(
         categoryList,
         amountByCategory
-      )
+      );
 
       records.forEach(record => {
         // Format amount
-        record.amount = formatAmount(record.amount)
+        record.amount = formatAmount(record.amount);
 
-        const date = moment.utc(record.date)
+        const date = moment.utc(record.date);
         // Reassign date format to render record list
-        record.date = date.format('YYYY-MM-DD')
-      })
+        record.date = date.format('YYYY-MM-DD');
+      });
 
       // Data for budget chart
-      let spent = -totalExpense
-      let remaining = budget + totalExpense
-      let budgetAmount = [spent, remaining]
+      let spent = -totalExpense;
+      let remaining = budget + totalExpense;
+      let budgetAmount = [spent, remaining];
 
       // Format total amount
       ;[totalAmount, totalExpense, totalRevenue, formattedBudget, remaining] =
-        formatAmount(totalAmount, totalExpense, totalRevenue, budget, remaining)
+        formatAmount(totalAmount, totalExpense, totalRevenue, budget, remaining);
 
       // data for pagination
       const totalPage = Array.from({ length: pages }).map(
         (_, index) => index + 1
-      )
-      const prev = pageNumber - 1 < 1 ? 1 : pageNumber - 1
-      const next = pageNumber + 1 > pages ? pages : page + 1
+      );
+      const prev = pageNumber - 1 < 1 ? 1 : pageNumber - 1;
+      const next = pageNumber + 1 > pages ? pages : page + 1;
 
-      // Show warning messages to improver customer experience
-      let beginner
-      let noFilterResult
+      // Show warning messages to improve customer experience
+      let beginner;
+      let noFilterResult;
       if (!selectedCategory && !selectedDate && !records.length) {
-        beginner = true
+        beginner = true;
       }
       if ((selectedCategory || selectedDate) && !records.length) {
-        noFilterResult = true
+        noFilterResult = true;
       }
 
       return res.render(page, {
@@ -191,34 +199,60 @@ const recordController = {
         totalRecords,
         formattedBudget,
         budget,
-        remaining
-      })
+        remaining,
+      });
     } catch (err) {
-      console.warn(err)
+      console.warn(err);
     }
   },
   createRecord: async (req, res) => {
     try {
-      const categoryList = await Category.find().lean().exec()
-
+      const categoryList = await Category.find().lean().exec();
+  
+      if (!categoryList || categoryList.length === 0) {
+        console.warn("No categories found.");
+      }
+  
       return res.render('new', {
         categoryList,
         formCSS: true,
-        type: req.query.type
-      })
+        type: req.query.type,
+      });
     } catch (err) {
-      console.warn(err)
+      console.warn(err);
     }
   },
+  
+
+  // Create and post new record
   postRecord: async (req, res) => {
     try {
-      await Record.create({ ...req.body, userId: req.user._id })
+      const { name, date, amount, categoryId, type, merchant } = req.body;
 
-      return res.redirect(`/records/${req.body.type}`)
+      // Ensure categoryId is passed
+      if (!categoryId) {
+        return res.status(400).send("Category is required");
+      }
+
+      // Create new record
+      await Record.create({
+        name,
+        date,
+        amount,
+        categoryId, // Save categoryId
+        type,
+        merchant: type === 'expense' ? merchant : undefined, // Add merchant for expense type
+        userId: req.user._id,
+      });
+
+      return res.redirect(`/records/${type}`);
     } catch (err) {
-      console.warn(err)
+      console.warn(err);
+      res.status(500).send("Internal server error");
     }
   },
+
+  // Edit record page
   editRecord: async (req, res) => {
     try {
       const [record, categoryList] = await Promise.all([
@@ -226,50 +260,54 @@ const recordController = {
           .populate('categoryId')
           .lean()
           .exec(),
-        Category.find().lean().exec()
-      ])
+        Category.find().lean().exec(),
+      ]);
 
-      record.date = moment.utc(record.date).format('YYYY-MM-DD')
+      record.date = moment.utc(record.date).format('YYYY-MM-DD');
 
       return res.render('edit', {
         record,
         categoryList,
         type: req.query.type,
-        formCSS: true
-      })
+        formCSS: true,
+      });
     } catch (err) {
-      console.warn(err)
+      console.warn(err);
     }
   },
+
+  // Update record
   putRecord: async (req, res) => {
     try {
-      const userId = req.user._id
-      const newRecord = { ...req.body, userId }
-      let record = await Record.findOne({ _id: req.params.id, userId }).exec()
+      const userId = req.user._id;
+      const newRecord = { ...req.body, userId };
+      let record = await Record.findOne({ _id: req.params.id, userId }).exec();
 
-      // Reassign new record data and save to record collection
-      record = Object.assign(record, newRecord)
-      await record.save()
+      // Update and save the record
+      record = Object.assign(record, newRecord);
+      await record.save();
 
-      return res.redirect(`/records/${newRecord.type}`)
+      return res.redirect(`/records/${newRecord.type}`);
     } catch (err) {
-      console.warn(err)
+      console.warn(err);
     }
   },
+
+  // Delete record
   deleteRecord: async (req, res) => {
     try {
       const record = await Record.findOne({
         _id: req.params.id,
-        userId: req.user._id
-      }).exec()
+        userId: req.user._id,
+      }).exec();
 
-      await record.remove()
+      await record.remove();
 
-      return res.redirect('back')
+      return res.redirect('back');
     } catch (err) {
-      console.warn(err)
+      console.warn(err);
     }
-  }
-}
+  },
+};
 
-module.exports = recordController
+module.exports = recordController;

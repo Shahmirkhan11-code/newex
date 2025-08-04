@@ -7,22 +7,22 @@
     },
     {
       "type": "expense",
-      "name": "Home",
+      "name": "Tiktok",
       "icon": "fas fa-home"
     },
     {
       "type": "expense",
-      "name": "Transportation",
+      "name": "Meta",
       "icon": "fas fa-shuttle-van"
     },
     {
       "type": "expense",
-      "name": "Entertainment",
+      "name": "Salary",
       "icon": "fas fa-grin-beam"
     },
     {
       "type": "expense",
-      "name": "Food",
+      "name": "Manufucturer",
       "icon": "fas fa-utensils"
     },
     {
